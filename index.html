@@ -146,4 +146,8 @@ document.addEventListener('keydown', e => { if (e.key == 'Enter' && e.target.mat
 
 $('#keep').innerHTML = KEEP.map(t => `<li>${t}</li>`).join('');
 $('#askt').innerHTML = Object.entries(TERMS).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
-}</script></body></html>
+}</script><script>(() => { const seen = new Set(), track = (p, t) => { const g = window.goatcounter; if (seen.has(p) || !g || !g.count) return; seen.add(p); g.count({ path: 'terrace-' + p, title: 'Большая страница: ' + t, event: true }); };
+document.addEventListener('click', e => { const q = s => e.target.closest(s); if (q('a[href*="t.me/"]')) track('telegram', 'нажали «Написать в Telegram»'); else if (q('[data-p]')) track('photo', 'открыли фото'); if (q('[data-go]')) track('3d', 'ходили в 3D'); });
+document.querySelector('#stage').addEventListener('pointerdown', () => track('3d', 'ходили в 3D')); })()</script>
+<script data-goatcounter="https://ikoo.goatcounter.com/count" data-goatcounter-settings='{"path":"/flat-terrace/"}' async src="https://gc.zgo.at/count.js"></script>
+</body></html>
