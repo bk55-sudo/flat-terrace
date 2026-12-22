@@ -29,7 +29,7 @@ const Kit = T3 => {
 
   // Режем крупные грани по сетке, чтобы свет лежал плавно, и склеиваем одинаковые вершины
   const R4 = x => Math.round(x * 1e4) / 1e4;
-  const tess = (geo, mat, step, world, cuts) => {
+  const tess = (geo, mat, step, world, cuts, mask) => {
     const P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, I = geo.index, nm = new T3.Matrix3().getNormalMatrix(mat), v = new T3.Vector3(), V = [];
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mat); const a = [R4(v.x), R4(v.y), R4(v.z)]; v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); V.push([...a, v.x, v.y, v.z, U ? U.getX(i) : 0, U ? U.getY(i) : 0]); }
     const out = [], idx = [], tab = new Map(), put = p => {
@@ -39,9 +39,10 @@ const Kit = T3 => {
     };
     const n = I ? I.count : P.count;
     for (let t = 0; t < n; t += 3) {
+      if (mask && !mask[t / 3]) continue;
       let polys = [[0, 1, 2].map(k => V[I ? I.getX(t + k) : t + k])];
       for (let a = 0; a < 3; a++) {
-        const c = polys[0] ? polys.flat().map(p => p[a]) : [0], lo = Math.min(...c), hi = Math.max(...c); fx = cuts ? cuts[a].filter(g => g > lo + .003 && g < hi - .003) : [], L = [...fx];
+        const c = polys[0] ? polys.flat().map(p => p[a]) : [0], lo = Math.min(...c), hi = Math.max(...c), fx = cuts ? cuts[a].filter(g => g > lo + .003 && g < hi - .003) : [], L = [...fx];
         if (hi - lo > step * 1.25) for (let g = (Math.ceil((lo + .003) / step - .137) + .137) * step; g < hi - .003; g += step) if (!fx.some(q => Math.abs(q - g) < .02)) L.push(g);
         for (const g of L) {
           const nx = []; for (const q of polys) {
@@ -55,5 +56,7 @@ const Kit = T3 => {
     if (world) for (const p of out) { const x = Math.abs(p[3]), y = Math.abs(p[4]), z = Math.abs(p[5]); [p[6], p[7]] = y > x && y > z ? [p[0], -p[2]] : x > z ? [-p[2], p[1]] : [p[0], p[1]]; if (world == 2) [p[6], p[7]] = [p[7], p[6]]; }
     return { v: out, idx };
   };
-  return { rb, surf, tube, lathe, tess };
+  // подушка: два полотна, сшитых по краю; уголки торчат, у швов лёгкие складки
+  const pil = (sx, sy, t, full = .42, n = 22, k = 0, pinch = .07) => { const pos = [], uv = [], idx = []; for (const s of [1, -1]) { const b = pos.length / 3; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const e = x => Math.sin(x * Math.PI / 2), u = e(i / n * 2 - 1), v = e(j / n * 2 - 1), h = Math.max(0, (1 - u * u) * (1 - v * v)), w = .010 * Math.sin((u * 5 + v * 3) * 1.7 + k) * h + .012 * Math.sin((u - v) * 7 + k * 2) * h * (1 - h), x = u * sx / 2 * (1 - pinch * (1 - v * v)), y = v * sy / 2 * (1 - pinch * (1 - u * u)); pos.push(x, y, s * (t / 2 * h ** full + w * (t / .14))); uv.push(x, y); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = b + i * (n + 1) + j, c = a + n + 1; s > 0 ? idx.push(a, c, c + 1, a, c + 1, a + 1) : idx.push(a, c + 1, c, a, a + 1, c + 1); } } return build(pos, uv, idx); };
+  return { rb, surf, tube, lathe, tess, pil };
 };
