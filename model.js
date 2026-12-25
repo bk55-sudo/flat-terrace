@@ -40,8 +40,7 @@ const STOPS = [
 function makeModel(box, ui) {
   const T3 = THREE, K = Kit(T3), { W, D, F, C, RX, T, roof } = G, PI = Math.PI;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, small = innerWidth < 700;
-  const HQ = matchMedia('(dynamic-range: high)'), hdrCan = HQ.matches && !!navigator.gpu && !(small && matchMedia('(pointer: coarse)').matches);
-  const R = new T3.WebGLRenderer({ antialias: true, alpha: hdrCan, powerPreference: 'high-performance' }); // холсту с дробными числами нужна прозрачность
+  const R = new T3.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   R.setPixelRatio(Math.min(devicePixelRatio, small ? 1.6 : 2));
   R.outputEncoding = T3.sRGBEncoding; R.toneMapping = T3.ACESFilmicToneMapping;
   R.shadowMap.enabled = true; R.shadowMap.type = T3.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
@@ -83,9 +82,9 @@ function makeModel(box, ui) {
     float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
     float fh(vec3 p){ if (uF.z > .5) { float a = 1.-abs(vn(p*vec3(1.,.55,1.)+vec3(3.1))*2.-1.); return a*a*.8 + vn(p*.45)*.9; } return vn(p)*.6 + vn(p*2.3+7.)*.4; }
     vec3 fold(vec3 n, vec3 p){ float w = length(fwidth(p))*uF.y; vec3 q = p*uF.y; float e = .12, h = fh(q); vec3 g = vec3(fh(q+vec3(e,0,0)),fh(q+vec3(0,e,0)),fh(q+vec3(0,0,e))) - h; g *= uF.x/e/(1.+w*w*6.); return normalize(n - (g - n*dot(g,n))); }`;
-  const uPr = { value: 0 }, patch = (m, e) => { m.envIn = e; m.customProgramCacheKey = () => 'v2' + !!m.cloth + !!m.fold; m.onBeforeCompile = s => { const b = boxes[e]; Object.assign(s.uniforms, { bxA: { value: b[0] }, bxB: { value: b[1] }, bxC: { value: b[2] }, uB, uLM, uPr, uD: dom[e], uF: { value: new T3.Vector3(...(m.fold || [0, 1, 0])) } });
+  const patch = (m, e) => { m.envIn = e; m.customProgramCacheKey = () => 'v2' + !!m.cloth + !!m.fold; m.onBeforeCompile = s => { const b = boxes[e]; Object.assign(s.uniforms, { bxA: { value: b[0] }, bxB: { value: b[1] }, bxC: { value: b[2] }, uB, uLM, uD: dom[e], uF: { value: new T3.Vector3(...(m.fold || [0, 1, 0])) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aL; attribute vec2 lu; varying vec3 vL, vW; varying vec2 vU2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = aL*aL*4.; vU2 = lu; vW = (modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL, vW; varying vec2 vU2; uniform vec3 bxA,bxB,bxC,uD,uF; uniform float uB, uPr; uniform sampler2D uLM;' + (m.fold ? foldFn : '')).replace('#include <envmap_physical_pars_fragment>', envChunk).replace('#include <tonemapping_fragment>', '#if defined(TONE_MAPPING)\nif (uPr < .5) gl_FragColor.rgb = toneMapping(gl_FragColor.rgb);\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL, vW; varying vec2 vU2; uniform vec3 bxA,bxB,bxC,uD,uF; uniform float uB; uniform sampler2D uLM;' + (m.fold ? foldFn : '')).replace('#include <envmap_physical_pars_fragment>', envChunk)
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nvec3 LL = texture2D(uLM, vU2).rgb; LL = vU2.x < 0. ? vL : LL*LL*4.; float rel = clamp(1. + 1.25*dot(inverseTransformDirection(normal, viewMatrix) - inverseTransformDirection(geometryNormal, viewMatrix), uD), .35, 1.7);\nirradiance = LL*uB*PI*rel; iblIrradiance = irradiance; radiance *= clamp(dot(LL,vec3(.5))*3.+.08,0.,1.)*uB;');
     if (m.fold) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix*vec4(fold(inverseTransformDirection(normal, viewMatrix), vW), 0.)).xyz);');
     if (m.cloth) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 wn = inverseTransformDirection(normal, viewMatrix); diffuseColor.a *= mix(1., .5, abs(wn.z)); normal = normalize((viewMatrix*vec4(normalize(vec3(wn.x*.35,0.,-1.)),0.)).xyz);').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>'); }; return m; };
@@ -434,39 +433,24 @@ function makeModel(box, ui) {
   const shadows = () => { R.shadowMap.needsUpdate = true; };
   let night = false, night_ = null; const setDecor = on => { decor = on; for (const b of buckets.values()) { if (b.deco) b.o.visible = on; b.o.geometry.setAttribute('aL', night ? on ? b.Be : b.Ae : on ? b.B : b.A); } uLM.value = (night && lms.n || lms.d)[+on]; shadows(); dirty = 3; }; setDecor(true);
   // отражения: снимаем комнату кубической камерой из четырёх точек
-  // Каждая новая разновидность материала — это сборка программы видеокартой, 0,1–0,2 с застывшей страницы. Поэтому разновидность одна на всё:
-  // до съёмки стоит чёрное «отражение», а тональная кривая при съёмке выключается числом uPr, а не пересборкой
-  const pm = new T3.PMREMGenerator(R); { const s0 = new T3.Scene(); s0.background = new T3.Color(0); const e = pm.fromScene(s0).texture; mats.forEach(m => { if (m.envIn) m.envMap = e; }); }
-  const uH = { value: 0 }; let duskM = null; const probes = () => {
-    const h_ = uH.value; uH.value = 0;
-    const gs = [roofG, frontG, loftG, city], vis_ = gs.map(g => g.visible), flat = new Set(); gs.forEach(g => g.visible = true); skyM.color.setScalar(1.7); if (duskM) duskM.color.setScalar(1.7);
-    scene.traverse(o => { if (o.material && !o.material.envIn && o.material.toneMapped) flat.add(o.material); }); const tone = on => flat.forEach(m => { m.toneMapped = on; m.needsUpdate = true; }); tone(false); uPr.value = 1; shadows();
+  let duskM = null; const probes = () => {
+    const tm = R.toneMapping, oe = R.outputEncoding, vis_ = [roofG, frontG, loftG, city].map(g => g.visible); [roofG, frontG, loftG, city].forEach(g => g.visible = true); skyM.color.setScalar(1.7); if (duskM) duskM.color.setScalar(1.7); R.toneMapping = T3.NoToneMapping; R.outputEncoding = T3.LinearEncoding; const fresh = () => scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); fresh(); shadows(); const pm = new T3.PMREMGenerator(R);
     for (const [k, [, , c]] of Object.entries(boxes)) { const rt = new T3.WebGLCubeRenderTarget(small ? 256 : 512, { type: T3.HalfFloatType, format: T3.RGBAFormat }), cc = new T3.CubeCamera(.05, 700, rt); cc.position.copy(c); scene.add(cc); cc.update(R, scene); scene.remove(cc); const e = pm.fromCubemap(rt.texture).texture; rt.dispose(); mats.forEach(m => { if (m.envIn == k) m.envNext = e; }); }
-    mats.forEach(m => { if (m.envNext) m.envMap = m.envNext; }); uPr.value = 0; uH.value = h_; tone(true); skyM.color.setScalar(1); if (duskM) duskM.color.setScalar(1); gs.forEach((g, i) => g.visible = vis_[i]); shadows(); dirty = 3;
+    mats.forEach(m => { if (m.envNext) { m.envMap = m.envNext; m.needsUpdate = true; } }); pm.dispose(); skyM.color.setScalar(1); if (duskM) duskM.color.setScalar(1); R.toneMapping = tm; R.outputEncoding = oe; fresh(); [roofG, frontG, loftG, city].forEach((g, i) => g.visible = vis_[i]); shadows(); dirty = 3;
   };
-  // собираем программы по одной и между ними отпускаем страницу: она листается и отвечает на нажатия
-  let shown = false; const warm = async () => {
-    const rt = new T3.WebGLRenderTarget(8, 8, { type: T3.HalfFloatType, format: T3.RGBAFormat }), c = new T3.PerspectiveCamera(), gs = [roofG, frontG, loftG, low, city], ls = [], by = new Map(); c.layers.set(5); scene.traverse(o => { if (o.isLight) ls.push(o); else if (o.isMesh && o.material && !by.has(o.material)) by.set(o.material, o); });
-    let t = performance.now(); for (const o of by.values()) {
-      const v = gs.map(g => g.visible), ov = o.visible, fc = o.frustumCulled; gs.forEach(g => g.visible = true); o.visible = true; o.frustumCulled = false; ls.forEach(l => l.layers.enable(5)); o.layers.enable(5);
-      try { R.setRenderTarget(rt); R.render(scene, c); } finally { R.setRenderTarget(null); o.layers.disable(5); o.visible = ov; o.frustumCulled = fc; gs.forEach((g, i) => g.visible = v[i]); }
-      if (performance.now() - t > 30) { await new Promise(ok => setTimeout(ok)); t = performance.now(); } }
-    rt.dispose(); shadows(); };
-  // первый кадр рисуем, не дожидаясь, пока до модели долистают: тогда на видеокарту уходят все детали и картинки
-  const first = () => { size(); if (box.clientWidth) draw(); if (post) post.draw(0, true); shadows(); acc = 0; };
   // ---------- вечер: свой запечённый свет, закатный вид из видео с террасы и включённые лампы; грузится по первому нажатию ----------
   const lampE = [[glow, 1.9], [bulb, 2.6], [cyan, 1.5]].map(([m, k]) => [m, m.color.clone(), m.color.clone().multiplyScalar(k)]), emD = lampM.emissive.clone(), emE = new T3.Color(1.25, .86, .5), envs = {};
   const loadDusk = () => night_ || (night_ = new Promise((ok, no) => { if (window.DUSK) return ok(); const s = document.createElement('script'); s.src = window.DUSK_URL || 'dusk.js'; s.onload = ok; s.onerror = no; document.head.append(s); }).then(() => new Promise((ok, no) => {
     const a = un(DUSK.a), b = un(DUSK.b), at = new Map(); for (const q of buckets.values()) { q.Ae = new T3.BufferAttribute(new Uint8Array(q.n3).fill(112), 3, true); q.Be = new T3.BufferAttribute(new Uint8Array(q.n3).fill(112), 3, true); at.set(q, 0); }
     for (const [q, n, isC, deco, ia, ib, good] of spans) { const o = at.get(q); at.set(q, o + n * 3); if (isC || !good) continue; q.Be.array.set(b.subarray(ib, ib + n * 3), o); q.Ae.array.set(deco ? b.subarray(ib, ib + n * 3) : a.subarray(ia, ia + n * 3), o); }
     for (const q of buckets.values()) if (q.m.cloth) [q.Ae, q.Be].forEach(unspeck); const w0 = wait.length; lms.n = [lmTex(DUSK.la), lmTex(DUSK.lb)]; const lw = Promise.all(wait.slice(w0));
-    const i = new Image(); i.onload = () => { const t = new T3.Texture(i); t.encoding = T3.sRGBEncoding; t.wrapS = T3.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T3.LinearFilter; t.repeat.x = -1; t.offset.x = 1.0653; t.needsUpdate = true; duskM = new T3.MeshBasicMaterial({ map: t, side: T3.BackSide, fog: false, toneMapped: false }); duskM.onBeforeCompile = s => { s.uniforms.uH = uH; s.fragmentShader = 'uniform float uH;\n' + s.fragmentShader.replace('#include <encodings_fragment>', 'gl_FragColor.rgb *= 1.+uH*smoothstep(.62, 1., max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)));\n#include <encodings_fragment>'); }; const d = new T3.Mesh(new T3.SphereGeometry(540, 64, 40, 0, 2 * PI, 0, PI * .75), duskM); d.isDusk = true; d.visible = false; city.add(d); lw.then(ok); }; i.onerror = no; i.src = DUSK.sky;
+    const i = new Image(); i.onload = () => { const t = new T3.Texture(i); t.encoding = T3.sRGBEncoding; t.wrapS = T3.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T3.LinearFilter; t.repeat.x = -1; t.offset.x = 1.0653; t.needsUpdate = true; duskM = new T3.MeshBasicMaterial({ map: t, side: T3.BackSide, fog: false, toneMapped: false }); const d = new T3.Mesh(new T3.SphereGeometry(540, 64, 40, 0, 2 * PI, 0, PI * .75), duskM); d.isDusk = true; d.visible = false; city.add(d); lw.then(ok); }; i.onerror = no; i.src = DUSK.sky;
   })).catch(e => { night_ = null; throw e; }));
   const domD = Object.fromEntries(Object.entries(dom).map(([k, v]) => [k, v.value.clone()])); const setNight = on => { night = on; for (const k in dom) dom[k].value.copy(on ? V3(0, 1, -.15) : domD[k]); for (const o of city.children) o.visible = o.isDusk ? on : !on || !!(o.material && o.material.keep); for (const m of mats) if (m.keep) { m.day = m.day || m.color.clone(); m.color.copy(m.day).multiplyScalar(on ? m.keep : 1); }
     sun.intensity = on ? 0 : mode == 'doll' ? 1.5 : 3.2; lampE.forEach(([m, d, e]) => m.color.copy(on ? e : d)); lampM.emissive.copy(on ? emE : emD); setDecor(decor);
     const k = on ? 'e' : 'd', q = on ? 'd' : 'e'; envs[q] = new Map(mats.map(m => [m, m.envMap])); if (envs[k]) envs[k].forEach((e, m) => { m.envMap = e; }); else probes(); dirty = 3; };
-  let wantN = false; const dusk = on => { wantN = on; return (on ? loadDusk() : Promise.resolve()).then(() => ready).then(() => { if (on == wantN && on != night) setNight(on); }); };
-  const ready = Promise.all(wait).then(warm).then(() => { probes(); }).then(() => new Promise(ok => setTimeout(ok))).then(first).finally(() => { shown = true; dirty = 3; });
+  let wantN = false; const dusk = on => { wantN = on; return (on ? loadDusk() : Promise.resolve()).then(() => { if (on == wantN && on != night) setNight(on); }); };
+  const ready = Promise.all(wait).then(() => { probes(); });
   // выгрузка сцены для трассировщика (нужна только при подготовке модели)
   const dump = e => { const L = e ? lampsE : lamps;
     const ch = [], u32 = (...a) => ch.push(new Uint32Array(a)), f32 = a => ch.push(new Float32Array(a)); u32(0x32304d4c, list.length, L.length, LMW, LMH);
@@ -482,15 +466,15 @@ function makeModel(box, ui) {
     const box4 = 'vec3 c = (texture2D(t, v+p*vec2(-1,-1)).rgb+texture2D(t, v+p*vec2(1,-1)).rgb+texture2D(t, v+p*vec2(-1,1)).rgb+texture2D(t, v+p*vec2(1,1)).rgb)*.25;';
     const down = mk('uniform sampler2D t; uniform vec2 p; uniform float th; void main(){ ' + box4 + ' if (th > 0.) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(th, 1., l); } gl_FragColor = vec4(c, 1.); }', { t: { value: null }, p: { value: new T3.Vector2() }, th: { value: 0 } });
     const upM = mk('uniform sampler2D t; uniform vec2 p; void main(){ ' + box4 + ' gl_FragColor = vec4(c, 1.); }', { t: { value: null }, p: { value: new T3.Vector2() } }, { transparent: true, blending: T3.CustomBlending, blendSrc: T3.OneFactor, blendDst: T3.OneFactor });
-    const fin = mk(`uniform sampler2D t, b; uniform float k, g, a, hd; float n(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
-      void main(){ vec3 c = texture2D(t, v).rgb; c += texture2D(b, v).rgb*k*(1.-clamp(c, 0., 1.)*.6); float M = hd > 0. ? clamp(max(c.r, max(c.g, c.b)), 1., hd) : 1.; c = clamp(c/M, 0., 1.);
+    const fin = mk(`uniform sampler2D t, b; uniform float k, g, a; float n(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+      void main(){ vec3 c = texture2D(t, v).rgb; c += texture2D(b, v).rgb*k*(1.-clamp(c, 0., 1.)*.6); c = clamp(c, 0., 1.);
         vec3 s = mix(c*12.92, 1.055*pow(max(c, vec3(1e-5)), vec3(1./2.4))-.055, step(.0031308, c));
         vec3 q = mix(s, s*s*(3.-2.*s), .12); q = pow(q, vec3(.93)); q *= vec3(1.004, 1., .992); float l = dot(q, vec3(.3,.59,.11)); q = l+(q-l)*1.07; vec2 d = (v-.5)*vec2(min(a,1.6),1.); q *= 1.-.10*smoothstep(.15, 1.05, dot(d,d)*1.6);
-        s = mix(s, q, g)*pow(M, 1./2.4); s += (n(gl_FragCoord.xy)-.5)/255.; gl_FragColor = vec4(s, 1.); }`, { t: { value: null }, b: { value: null }, k: { value: 0 }, g: { value: 1 }, a: { value: 1.5 }, hd: { value: 0 } });
+        s = mix(s, q, g); s += (n(gl_FragCoord.xy)-.5)/255.; gl_FragColor = vec4(s, 1.); }`, { t: { value: null }, b: { value: null }, k: { value: 0 }, g: { value: 1 }, a: { value: 1.5 } });
     let W0 = 0, H0 = 0, ms, ac, bl = []; const sz = new T3.Vector2();
     const go = (m, rt) => { quad.material = m; R.setRenderTarget(rt); R.render(qs, qc); };
     const size = () => { R.getDrawingBufferSize(sz); const [w, h] = [sz.x, sz.y]; if (w != W0 || h != H0) { [ms, ac, ...bl].forEach(t => t && t.dispose()); W0 = w; H0 = h; ms = new T3.WebGLMultisampleRenderTarget(w, h, { ...o, stencilBuffer: true }); ms.samples = 4; ac = new T3.WebGLRenderTarget(w, h, { ...o, depthBuffer: false }); bl = []; for (let i = 0, x = w >> 1, y = h >> 1; i < 6 && x > 8 && y > 8; i++, x >>= 1, y >>= 1) bl.push(new T3.WebGLRenderTarget(x, y, { ...o, depthBuffer: false })); } return [w, h]; };
-    return { size, hd: fin.uniforms.hd, draw(n, walk) {
+    return { size, draw(n, walk) {
       const [w, h] = size(), ac0 = R.autoClear, up = R.shadowMap.needsUpdate; R.setRenderTarget(ms); R.render(scene, cam); R.autoClear = false;
       add2.uniforms.t.value = ms.texture; add2.uniforms.k.value = 1 / (n + 1); go(add2, ac);
       let src = ac; if (walk) { bl.forEach((t, i) => { down.uniforms.t.value = src.texture; down.uniforms.p.value.set(.5 / t.width, .5 / t.height); down.uniforms.th.value = i ? 0 : .8; go(down, t); src = t; }); for (let i = bl.length - 1; i > 0; i--) { upM.uniforms.t.value = bl[i].texture; upM.uniforms.p.value.set(.7 / bl[i].width, .7 / bl[i].height); go(upM, bl[i - 1]); } }
@@ -520,7 +504,7 @@ function makeModel(box, ui) {
   };
 
   // ---------- камера и управление ----------
-  const me = { x: 4.5, z: 5.6, h: 0, yaw: 0, pitch: 0 }, doll = { a: .42, e: .62, d: 17, lvl: 'all' };
+  const me = { x: 4.5, z: 5.6, h: 0, yaw: 0, pitch: 0 }, doll = { a: -.47, e: .36, d: 17, lvl: 'all' };
   let mode = 'doll', path = null, want = null, expo = 1, last = 0, stop = null, vis = true, speed = 2.4; const keys = {};
   const EYE = 1.62, ang = d => Math.atan2(Math.sin(d), Math.cos(d));
   const aim = (p, look) => { const dx = look[0] - p[0], dz = look[2] - p[1], dy = look[1] - (p[2] + EYE); return [Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))]; };
@@ -557,25 +541,7 @@ function makeModel(box, ui) {
   // кадр: картинка копится за ACC проходов со сдвигом на доли пикселя и солнцем-диском — гладкие края и мягкие тени, пока камера стоит
   let lt = -1e4, slow = 16, bad = 0;
   let acc = 0; const ACC = small ? 8 : 20, sun0 = sun.position.clone(), hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = i / b | 0; } return r; };
-  // HDR: на экранах с запасом яркости закат и лампы светятся по-настоящему. three.js r128 рисует в холст с дробными числами,
-  // а показывает его слой WebGPU (сам WebGL ярче белого не умеет). Нет поддержки — всё работает как раньше
-  let hdr = null; const gl_ = R.getContext(), hdrSet = () => { const on = !!(hdr && post && HQ.matches); if (hdr) hdr.c.style.display = on ? 'block' : 'none'; uH.value = on ? 1.2 : 0; if (post) post.hd.value = on ? 3 : 0; dirty = 3; };
-  const hdrOff = () => { if (!hdr) return; const h = hdr; hdr = null; h.c.remove(); hdrSet(); try { h.d.destroy(); } catch (e) { } };
-  const hdrOn = async () => {
-    if (hdr || !hdrCan || !post || !HQ.matches || !gl_.drawingBufferStorage) return;
-    try {
-      const ad = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), d = ad && await ad.requestDevice(); if (!d) return;
-      const c = document.createElement('canvas'), x = c.getContext('webgpu'), conf = { device: d, format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST, toneMapping: { mode: 'extended' }, alphaMode: 'opaque' }; x.configure(conf);
-      const got = x.getConfiguration && x.getConfiguration(); if (!got || !got.toneMapping || got.toneMapping.mode != 'extended') return d.destroy();
-      c.setAttribute('aria-hidden', 'true'); c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none'; cv.after(c); hdr = { c, x, d, w: 0, h: 0 }; d.lost.then(hdrOff); d.addEventListener('uncapturederror', hdrOff); hdrSet();
-    } catch (e) { hdrOff(); }
-  }; HQ.addEventListener('change', () => hdr ? hdrSet() : hdrOn());
   function draw() {
-    const on = hdr && hdr.c.style.display == 'block'; if (on && (hdr.w != cv.width || hdr.h != cv.height)) { hdr.c.width = hdr.w = cv.width; hdr.c.height = hdr.h = cv.height; gl_.drawingBufferStorage(gl_.RGBA16F, cv.width, cv.height); }
-    render_(); if (!on) return; if (!post) return hdrOff();
-    try { hdr.d.queue.copyExternalImageToTexture({ source: cv }, { texture: hdr.x.getCurrentTexture() }, [cv.width, cv.height]); } catch (e) { hdrOff(); }
-  }
-  function render_() {
     if (!post) return R.render(scene, cam); const n = acc, [w, h] = post.size();
     if (n) { cam.setViewOffset(w, h, hal(n, 2) - .5, hal(n, 3) - .5, w, h); if (!small && sun.intensity) { const a = n * 2.39996, q = .16 * Math.sqrt(n / ACC); sun.position.set(sun0.x + Math.cos(a) * q, sun0.y + Math.sin(a) * q, sun0.z + Math.sin(a) * q); shadows(); } } else if (!sun.position.equals(sun0)) { sun.position.copy(sun0); shadows(); }
     const t = performance.now(); if (t - lt < 400 && !n) { slow = slow * .92 + (t - lt) * .08; if (slow > 48 && ++bad > 40) { post = null; R.setRenderTarget(null); if (mode == 'doll') setMode('doll', doll.lvl); dirty = 3; return R.render(scene, cam); } } lt = n ? -1e4 : t; // слабое устройство: дальше без обработки
@@ -593,20 +559,20 @@ function makeModel(box, ui) {
   // глаз привыкает к свету: на террасе темнее, в прихожей светлее
   const exposure = () => { const EX = night ? EN : ED; return mode == 'doll' ? EX.doll : me.x > W + .1 || me.z < -.1 ? EX.out : me.x > 6.8 && me.z > 3.7 ? EX.bath : me.h > 2 ? EX.up : me.z > 4.3 ? EX.hall : EX.in; }, EN = { doll: .62, out: .62, bath: .25, up: .56, hall: .52, in: .5 }, ED = { doll: 1.15, out: .66, bath: .6, up: 1.9, hall: 1.5, in: 1.75 };
   function frame_(t) {
-    requestAnimationFrame(frame_); const dt = Math.min(.05, (t - last) / 1000); last = t; if (!vis || !shown) return; if (mode == 'walk') step(dt); if (dirty <= 0 && (!post || acc >= ACC)) return; if (dirty > 0) { dirty--; acc = 0; }
+    requestAnimationFrame(frame_); const dt = Math.min(.05, (t - last) / 1000); last = t; if (!vis) return; if (mode == 'walk') step(dt); if (dirty <= 0 && (!post || acc >= ACC)) return; if (dirty > 0) { dirty--; acc = 0; }
     if (mode == 'walk') { cam.position.set(me.x, me.h + EYE, me.z); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); ui.me(me); }
-    else { const narrow = Math.max(1, 1.15 / cam.aspect), d = doll.d * narrow, cy = doll.lvl == 'low' ? .6 : 2, cx = 6.3; cam.position.set(cx - Math.sin(doll.a) * Math.cos(doll.e) * d, cy + Math.sin(doll.e) * d, 2.2 - Math.cos(doll.a) * Math.cos(doll.e) * d); cam.lookAt(cx, cy, 2.2); }
+    else { const narrow = Math.max(1, 1.15 / cam.aspect), d = doll.d * narrow, cy = doll.lvl == 'low' ? .6 : 2, cx = 6.3 + Math.max(0, -doll.a) * 1.7; cam.position.set(cx - Math.sin(doll.a) * Math.cos(doll.e) * d, cy + Math.sin(doll.e) * d, 2.2 - Math.cos(doll.a) * Math.cos(doll.e) * d); cam.lookAt(cx, cy, 2.2); }
     const xt = exposure(); if (!expo || calm) expo = xt; else if (Math.abs(xt - expo) > .004) { expo += (xt - expo) * Math.min(1, dt * 3.5); dirty = Math.max(dirty, 1); } R.toneMappingExposure = expo;
     draw();
   }
   const size = () => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = mode == 'doll' ? 42 : w < h ? 76 : 58; cam.updateProjectionMatrix(); dirty = 3; };
   const sm = setMode; setMode = (m, l) => { sm(m, l); size(); };
-  new ResizeObserver(size).observe(box); new IntersectionObserver(e => { vis = e[e.length - 1].isIntersecting; dirty = 3; }).observe(box);
+  new ResizeObserver(size).observe(box); new IntersectionObserver(e => { vis = e[0].isIntersecting; dirty = 3; }).observe(box);
   new MutationObserver(() => mode == 'doll' && setMode('doll')).observe(document.documentElement, { attributes: true }); matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => mode == 'doll' && setMode('doll'));
-  setMode('doll', 'all'); requestAnimationFrame(frame_); ready.then(hdrOn);
+  setMode('doll', 'all'); requestAnimationFrame(frame_);
   return {
     go, ready, decor: on => setDecor(on), dusk, doll: l => setMode('doll', l), zoom: k => { if (mode == 'doll') { doll.d = Math.min(30, Math.max(8, doll.d * k)); dirty = 2; } }, hold: (k, on) => { if (on) { if (mode != 'walk') return; keys[k] = 1; path = want = null; } else delete keys[k]; dirty = 2; },
     plan: (x, z, up) => { const h = up ? F : x > W || z < 0 ? T : 0, f = floorAt(x, z, h); if (f !== null && !blocked(x, z, f)) { if (mode == 'doll') { [me.x, me.z, me.h] = [x, z, f]; setMode('walk'); } else walkTo([x, z, f]); } },
-    test: () => ({ clear, get hdr() { return hdr; }, uH, HQ, hdrSet, route, NODES, STOPS, EDGES, me, blocked, floorAt, get busy() { return !!path || !!want; }, info: R.info, shot() { cam.position.set(me.x, me.h + EYE, me.z); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); R.toneMappingExposure = expo = exposure(); acc = 0; do draw(); while (post && acc < ACC); return cv; }, EN, ED, dump, probes, ready, buckets, miss, solids, uB, sun, R, scene, cam, charts, lm: () => [LMW, LMH], draw, post })
+    test: () => ({ clear, route, NODES, STOPS, EDGES, me, blocked, floorAt, get busy() { return !!path || !!want; }, info: R.info, shot() { cam.position.set(me.x, me.h + EYE, me.z); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); R.toneMappingExposure = expo = exposure(); acc = 0; do draw(); while (post && acc < ACC); return cv; }, EN, ED, dump, probes, ready, buckets, miss, solids, uB, sun, R, scene, cam, charts, lm: () => [LMW, LMH], draw, post })
   };
 }
